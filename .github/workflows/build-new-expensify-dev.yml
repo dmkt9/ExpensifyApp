@@ -1,0 +1,57 @@
+name: Build New Expensify Dev
+on:
+  push:
+    branches: ['ci/ios/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      STANDALONE_NEW_DOT: 'true'
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+      - name: Install dependencies
+        env:
+          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        run: |
+          xcodebuild -version
+          npm install --global "npm@$(node -p 'require("./package.json").engines.npm')"
+          npm ci
+          command -v yq >/dev/null || brew install yq
+          test -n "$MAPBOX_DOWNLOADS_TOKEN" || { echo 'Missing MAPBOX_DOWNLOADS_TOKEN'; exit 1; }
+          umask 077
+          printf '\nmachine api.mapbox.com\nlogin mapbox\npassword %s\n' "$MAPBOX_DOWNLOADS_TOKEN" >> "$HOME/.netrc"
+          chmod 600 "$HOME/.netrc"
+          npm run pod-install-standalone
+      - name: Build and pack simulator app
+        run: |
+          xcodebuild -workspace ios/NewExpensify.xcworkspace \
+            -scheme 'New Expensify Dev' -configuration DebugDevelopment \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO build
+          cd "$RUNNER_TEMP/DerivedData/Build/Products/DebugDevelopment-iphonesimulator"
+          apps=( *.app )
+          test -d "${apps[0]}"
+          tar -czf "$RUNNER_TEMP/new-expensify-dev.tar.gz" -- "${apps[@]}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: new-expensify-dev-simulator
+          path: ${{ runner.temp }}/new-expensify-dev.tar.gz
+          if-no-files-found: error
