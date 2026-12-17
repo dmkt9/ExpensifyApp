@@ -4,54 +4,58 @@ on:
     branches: ['ci/ios/**']
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   build:
     runs-on: xcode-27
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       STANDALONE_NEW_DOT: 'true'
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
     steps:
-      - uses: actions/checkout@v6
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-      - uses: oven-sh/setup-bun@v2
+
+      - name: Set up Xcode version
+        uses: ./.github/actions/composite/getXcodeVersion
+
+      # The npm postinstall script needs Bun before setupNode installs dependencies.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
           bun-version: '1.4.4'
-      - uses: ruby/setup-ruby@v1
+
+      - name: Setup Node
+        uses: ./.github/actions/composite/setupNode
         with:
-          ruby-version: .ruby-version
+          IS_HYBRID_BUILD: 'false'
+
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@afeafc3d1ab54a631816aba4c914a0081c12ff2f # v1.310.0
+        with:
           bundler-cache: true
-      - name: Install dependencies
+
+      - name: Configure Mapbox downloads
         env:
           MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+        shell: bash
         run: |
-          xcodebuild -version
-          npm install --global "npm@$(node -p 'require("./package.json").engines.npm')"
-          npm ci
-          command -v yq >/dev/null || brew install yq
-          test -n "$MAPBOX_DOWNLOADS_TOKEN" || { echo 'Missing MAPBOX_DOWNLOADS_TOKEN'; exit 1; }
+          test -n "$MAPBOX_DOWNLOADS_TOKEN" || { echo '::error::Missing MAPBOX_DOWNLOADS_TOKEN'; exit 1; }
           umask 077
           printf '\nmachine api.mapbox.com\nlogin mapbox\npassword %s\n' "$MAPBOX_DOWNLOADS_TOKEN" >> "$HOME/.netrc"
           chmod 600 "$HOME/.netrc"
-          npm run pod-install-standalone
-      - name: Build and pack simulator app
-        run: |
-          xcodebuild -workspace ios/NewExpensify.xcworkspace \
-            -scheme 'New Expensify Dev' -configuration DebugDevelopment \
-            -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO build
-          cd "$RUNNER_TEMP/DerivedData/Build/Products/DebugDevelopment-iphonesimulator"
-          apps=( *.app )
-          test -d "${apps[0]}"
-          tar -czf "$RUNNER_TEMP/new-expensify-dev.tar.gz" -- "${apps[@]}"
-      - uses: actions/upload-artifact@v6
+
+      - name: Rock Remote Build - iOS
+        uses: callstackincubator/ios@08a533dbeda6adec39f94d08d820091514d1f7af # rock v3
+        env:
+          IS_HYBRID_APP: 'false'
+          ROCK_GITHUB_ARTIFACTS: 'true'
         with:
-          name: new-expensify-dev-simulator
-          path: ${{ runner.temp }}/new-expensify-dev.tar.gz
-          if-no-files-found: error
+          github-token: ${{ github.token }}
+          destination: simulator
+          scheme: 'New Expensify Dev'
+          configuration: 'DebugDevelopment'
+          comment-bot: false

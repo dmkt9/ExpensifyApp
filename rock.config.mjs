@@ -1,6 +1,7 @@
 import {platformAndroid} from '@rock-js/platform-android';
 import {platformIOS} from '@rock-js/platform-ios';
 import {pluginRepack} from '@rock-js/plugin-repack';
+import {providerGitHub} from '@rock-js/provider-github';
 import {providerS3} from '@rock-js/provider-s3';
 
 const isHybrid = process.env.IS_HYBRID_APP === 'true';
@@ -13,17 +14,24 @@ process.env.RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS = process.env.RCT_SYMBOLICATE_PR
 
 /** @type {import('@rock-js/config').Config} */
 export default {
-    remoteCacheProvider: providerS3({
-        bucket: 'ad-hoc-expensify-cash',
-        region: 'us-east-1',
-        acl: 'public-read',
-        // Credentials come from the AWS SDK default chain so AWS_SESSION_TOKEN from OIDC sessions is used
-        publicAccess: isPublicAccess,
-    }),
+    remoteCacheProvider:
+        process.env.ROCK_GITHUB_ARTIFACTS === 'true'
+            ? providerGitHub()
+            : providerS3({
+                  bucket: 'ad-hoc-expensify-cash',
+                  region: 'us-east-1',
+                  acl: 'public-read',
+                  // Credentials come from the AWS SDK default chain so AWS_SESSION_TOKEN from OIDC sessions is used
+                  publicAccess: isPublicAccess,
+              }),
     bundler: pluginRepack(),
     platforms: {
-        ios: platformIOS({sourceDir: isHybrid ? './Mobile-Expensify/iOS' : './ios'}),
-        android: platformAndroid({sourceDir: isHybrid ? './Mobile-Expensify/Android' : './android'}),
+        ios: platformIOS({
+            sourceDir: isHybrid ? './Mobile-Expensify/iOS' : './ios',
+        }),
+        android: platformAndroid({
+            sourceDir: isHybrid ? './Mobile-Expensify/Android' : './android',
+        }),
     },
     fingerprint: {
         extraSources: [
