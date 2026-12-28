@@ -1,10 +1,13 @@
 import {platformAndroid} from '@rock-js/platform-android';
 import {platformIOS} from '@rock-js/platform-ios';
 import {pluginRepack} from '@rock-js/plugin-repack';
+import {providerGitHub} from '@rock-js/provider-github';
 import {providerS3} from '@rock-js/provider-s3';
 
 const isHybrid = process.env.IS_HYBRID_APP === 'true';
 const isPublicAccess = !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY;
+// Fork CI uses repository artifacts instead of Expensify's S3 cache.
+const useGitHubArtifacts = !isHybrid && process.env.ROCK_GITHUB_ARTIFACTS === 'true';
 
 // The dSYM mode changes what a build produces, so it belongs in the fingerprint below. Everything that
 // reads this variable compares it to '1', while the fingerprint hashes the raw string - collapse every
@@ -13,13 +16,15 @@ process.env.RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS = process.env.RCT_SYMBOLICATE_PR
 
 /** @type {import('@rock-js/config').Config} */
 export default {
-    remoteCacheProvider: providerS3({
-        bucket: 'ad-hoc-expensify-cash',
-        region: 'us-east-1',
-        acl: 'public-read',
-        // Credentials come from the AWS SDK default chain so AWS_SESSION_TOKEN from OIDC sessions is used
-        publicAccess: isPublicAccess,
-    }),
+    remoteCacheProvider: useGitHubArtifacts
+        ? providerGitHub()
+        : providerS3({
+              bucket: 'ad-hoc-expensify-cash',
+              region: 'us-east-1',
+              acl: 'public-read',
+              // Credentials come from the AWS SDK default chain so AWS_SESSION_TOKEN from OIDC sessions is used
+              publicAccess: isPublicAccess,
+          }),
     bundler: pluginRepack(),
     platforms: {
         ios: platformIOS({sourceDir: isHybrid ? './Mobile-Expensify/iOS' : './ios'}),
