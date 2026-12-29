@@ -122,6 +122,30 @@ target 'NewExpensify' do
     # artifact version resolved at install (no-op on a source build).
     PatchedIOSArtifacts.add_sync_prebuilt_script_phase(installer)
 
+    # React Native 0.88 source frameworks expose these headers through other modules,
+    # but omit their framework header roots from the shared search paths. Swift cannot
+    # import NitroModules or VisionCameraWorklets without them.
+    if ENV['STANDALONE_NEW_DOT'] == 'true' && ENV['IS_HYBRID_APP'] == 'false' &&
+       ENV['ROCK_GITHUB_ARTIFACTS'] == 'true' && !PatchedIOSArtifacts.using_prebuilt_rncore?
+      source_header_paths = {
+        'React-jserrorhandler' => 'React_jserrorhandler',
+        'React-jsinspector' => 'jsinspector_modern',
+        'React-jsinspectorcdp' => 'jsinspector_moderncdp',
+        'React-jsinspectornetwork' => 'jsinspector_modernnetwork',
+        'React-jsinspectortracing' => 'jsinspector_moderntracing'
+      }.flat_map do |pod_name, framework_name|
+        create_header_search_path_for_frameworks(pod_name, framework_name: framework_name)
+      end
+
+      installer.pods_project.build_configurations.each do |config|
+        header_search_paths = config.build_settings['HEADER_SEARCH_PATHS'] || '$(inherited)'
+        source_header_paths.each do |search_path|
+          header_search_paths = ReactNativePodsUtils.add_search_path_if_not_included(header_search_paths, search_path)
+        end
+        config.build_settings['HEADER_SEARCH_PATHS'] = header_search_paths
+      end
+    end
+
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
         config.build_settings['SWIFT_ENABLE_EXPLICIT_MODULES'] = 'NO'
